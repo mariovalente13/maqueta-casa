@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Garagem inteligente</title>
+<style>
+:root{--bg:#e9eeee;--card:#fff;--tx:#17212b;--mut:#5d6b78;--bd:#d3dcdc;--acc:#0f766e;--accx:#fff;
+--red:#d93025;--yel:#b87500;--lgr:#5a9e2f;--dgr:#1b7f3b;--redbg:#fdecea}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1618;--card:#182226;--tx:#e6eeee;--mut:#8fa1a6;--bd:#2a3a3f;--acc:#2dd4bf;--accx:#06201d;
+--red:#ff6b5e;--yel:#e0a800;--lgr:#7cc242;--dgr:#4cc26f;--redbg:#3a1d1b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 "Avenir Next",system-ui,-apple-system,"Segoe UI",sans-serif;
+padding:calc(env(safe-area-inset-top,0px) + 14px) 14px calc(env(safe-area-inset-bottom,0px) + 24px)}
+main{max-width:560px;margin:0 auto;display:grid;gap:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+h1{font-size:1.45rem;margin:0;letter-spacing:-.01em}
+h2{font-size:1rem;margin:0 0 10px;font-weight:650}
+.pill{font-size:.85rem;padding:4px 10px;border-radius:99px;border:1px solid var(--bd);background:var(--card);color:var(--mut);white-space:nowrap}
+.pill.on{color:var(--dgr);border-color:var(--dgr)}
+.pill.sim{color:var(--yel);border-color:var(--yel)}
+.pill.stale{color:var(--red);border-color:var(--red)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;font-weight:600;padding:14px 10px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx);cursor:pointer;min-height:48px}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);color:var(--accx);border-color:var(--acc)}
+button small{display:block;font-weight:400;color:var(--mut);margin-top:2px}
+button.act{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+button[hidden]{display:none}
+.mut{color:var(--mut);font-size:.9rem;margin:0}
+#msg{min-height:1.2em}
+.val{display:block;font-size:2rem;font-weight:750;font-variant-numeric:tabular-nums;line-height:1.1;margin:4px 0}
+.bar{height:8px;border-radius:6px;background:var(--bd);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;border-radius:6px;transition:width .4s,background .4s}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{border:1px solid var(--bd);border-radius:12px;padding:10px 12px;min-width:0}
+.tile .k{display:block;color:var(--mut);font-size:.85rem}
+.tile .v{display:block;font-size:1.5rem;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0}
+.tile .s{display:block;color:var(--mut);font-size:.85rem;min-height:1.2em}
+.tile.span{grid-column:1/-1}
+.tile.warn{border-color:var(--yel)} .tile.warn .v{color:var(--yel)}
+.tile.bad{border-color:var(--red)} .tile.bad .v{color:var(--red)}
+.tile.good .v{color:var(--dgr)}
+#alarm.on{border-color:var(--red);background:var(--redbg)}
+#alarm .val{font-size:1.5rem}
+#alarm.on .val{color:var(--red)}
+#alWhy{margin:2px 0 0}
+#alarm button{margin-top:10px;width:100%}
+main.off .card:not(#conn){opacity:.6}
+.simbox{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.simbox button{font-size:.9rem;min-height:40px;padding:8px}
+.simbox[hidden]{display:none}
+</style>
+</head>
+<body>
+<main id="app" class="off">
+<header><h1>Garagem inteligente</h1><span id="st" class="pill">Desligado</span></header>
+
+<div id="conn" class="row">
+  <button id="bConn" class="pri">Ligar ao Arduino</button>
+  <button id="bSim">Simulação: desligada</button>
+</div>
+<p id="msg" class="mut" role="status"></p>
+<div id="simbox" class="simbox" hidden>
+  <button id="sPR">Presença: não</button>
+  <button id="sOB">Obstáculo: não</button>
+  <button id="sGS">Gás alto: não</button>
+  <button id="sHot">Calor: não</button>
+</div>
+
+<section class="card" id="alarm">
+  <h2>Alarme</h2>
+  <b class="val" id="alState">--</b>
+  <p class="mut" id="alWhy"></p>
+  <button id="bMute" hidden>Silenciar buzina</button>
+</section>
+
+<section class="card">
+  <h2>Controlo</h2>
+  <div class="row">
+    <button id="bGate">Portão<small id="gs">--</small></button>
+    <button id="bLight">Luzes da garagem<small id="ls">--</small></button>
+  </div>
+  <p class="mut" id="gateNote" style="margin-top:8px"></p>
+</section>
+
+<section class="card">
+  <h2>Entradas</h2>
+  <div class="grid">
+    <div class="tile" id="tPR"><span class="k">Presença interior</span><b class="v">--</b><span class="s"></span></div>
+    <div class="tile" id="tOB"><span class="k">Obstáculo no portão</span><b class="v">--</b><span class="s"></span></div>
+    <div class="tile" id="tT"><span class="k">Temperatura</span><b class="v">--</b><span class="s"></span></div>
+    <div class="tile" id="tH"><span class="k">Humidade</span><b class="v">--</b><span class="s"></span></div>
+    <div class="tile" id="tLZ"><span class="k">Luz exterior</span><b class="v">--</b><span class="s"></span><div class="bar"><i></i></div></div>
+    <div class="tile" id="tGS"><span class="k">Gás / fumo</span><b class="v">--</b><span class="s"></span><div class="bar"><i></i></div></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Potência dos painéis</h2>
+  <div class="row">
+    <div id="p1"><span class="mut">Painel 1</span><b class="val">-- W</b><span class="mut pc"></span><div class="bar"><i></i></div></div>
+    <div id="p2"><span class="mut">Painel 2</span><b class="val">-- W</b><span class="mut pc"></span><div class="bar"><i></i></div></div>
+  </div>
+  <p class="mut" id="solarNote" style="margin-top:8px">Módulo ainda não ligado.</p>
+</section>
+
+<section class="card">
+  <h2>Bateria</h2>
+  <b class="val" id="bc">-- %</b>
+  <span class="mut" id="bv">-- V</span>
+  <div class="bar"><i id="bb"></i></div>
+</section>
+</main>
+
+<script>
+// ---- Configuração (alterar aqui) ----
+const PMAX_W = 5;        // potência máxima de cada painel, em watts
+const STALE_MS = 5000;   // sem dados há mais de 5 s = ligação parada
+const SVC = '0000ffe0-0000-1000-8000-00805f9b34fb';      // serviço do módulo BLE (HM-10 / AT-09)
+const CHR = '0000ffe1-0000-1000-8000-00805f9b34fb';      // característica do módulo BLE
+
+const GATE_TXT = ['Fechado', 'Aberto', 'A abrir…', 'A fechar…', 'Parado: obstáculo'];
+
+const $ = id => document.getElementById(id);
+const dec = new TextDecoder();
+let dev = null, ch = null, buf = '', sim = false, simTimer = null, lastRx = 0;
+const S = {};   // últimos valores recebidos do Arduino
+
+function msg(t){ $('msg').textContent = t || ''; }
+
+// ---------- estado da ligação ----------
+function setStatus(){
+  const s = $('st');
+  const live = !!ch || sim;
+  const stale = ch && lastRx && Date.now() - lastRx > STALE_MS;
+  s.className = 'pill' + (stale ? ' stale' : ch ? ' on' : sim ? ' sim' : '');
+  s.textContent = stale ? 'Sem dados' : ch ? 'Ligado: ' + (dev && dev.name ? dev.name : 'Arduino') : sim ? 'Simulação' : 'Desligado';
+  $('bConn').textContent = ch ? 'Desligar' : 'Ligar ao Arduino';
+  $('bSim').textContent = 'Simulação: ' + (sim ? 'ligada' : 'desligada');
+  $('simbox').hidden = !sim;
+  $('app').classList.toggle('off', !live || stale);
+}
+
+// ---------- cores ----------
+// Cor da potência conforme a percentagem da máxima
+function colorFor(p){
+  if (p < 25) return 'var(--red)';
+  if (p < 55) return 'var(--yel)';
+  if (p < 70) return 'var(--lgr)';
+  return 'var(--dgr)';
+}
+
+function tile(id, value, caption, cls, pct){
+  const t = $(id);
+  t.className = 'tile' + (cls ? ' ' + cls : '');
+  t.querySelector('.v').textContent = value;
+  t.querySelector('.s').textContent = caption || '';
+  if (pct !== undefined){
+    const i = t.querySelector('.bar i');
+    i.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    i.style.background = cls === 'bad' ? 'var(--red)' : cls === 'warn' ? 'var(--yel)' : 'var(--acc)';
+  }
+}
+
+function setPanel(n, w){
+  const el = $('p' + n);
+  const pct = Math.max(0, Math.min(100, w / PMAX_W * 100));
+  const c = colorFor(pct);
+  const v = el.querySelector('.val');
+  v.textContent = w.toFixed(2) + ' W';
+  v.style.color = c;
+  el.querySelector('.pc').textContent = Math.round(pct) + ' % da máxima';
+  const i = el.querySelector('.bar i');
+  i.style.width = pct + '%';
+  i.style.background = c;
+}
+
+function setBattery(v, c){
+  $('bv').textContent = v.toFixed(2) + ' V';
+  if (!isNaN(c)){
+    $('bc').textContent = Math.round(c) + ' %';
+    $('bb').style.width = c + '%';
+    $('bb').style.background = 'var(--acc)';
+  }
+}
+
+// ---------- desenhar o estado todo ----------
+function render(){
+  const has = k => S[k] !== undefined && !isNaN(S[k]);
+
+  // Portão e luzes
+  if (has('G')){
+    $('gs').textContent = GATE_TXT[S.G] || '--';
+    $('bGate').classList.toggle('act', S.G === 1 || S.G === 2);
+    $('gateNote').textContent = S.G === 4 ? 'O portão pára enquanto houver obstáculo e continua a fechar quando sair.' : '';
+  }
+  if (has('L')){
+    $('ls').textContent = S.L ? 'ligadas' : 'desligadas';
+    $('bLight').classList.toggle('act', !!S.L);
+  }
+
+  // Entradas
+  if (has('PR')) tile('tPR', S.PR ? 'Sim' : 'Não', S.PR ? 'movimento detetado' : 'sem movimento', S.PR ? 'warn' : '');
+  if (has('OB')) tile('tOB', S.OB ? 'Detetado' : 'Livre', S.OB ? 'o portão não fecha' : 'portão pode fechar', S.OB ? 'bad' : 'good');
+
+  if (S.DE === 1){
+    tile('tT', 'Erro', 'falha na leitura', 'bad');
+    tile('tH', 'Erro', 'falha na leitura', 'bad');
+  } else {
+    if (has('T')) tile('tT', Math.round(S.T) + ' °C', (S.AL & 2) ? 'fora do normal' : 'normal', (S.AL & 2) ? 'bad' : '');
+    if (has('H')) tile('tH', Math.round(S.H) + ' %', (S.AL & 4) ? 'fora do normal' : 'normal', (S.AL & 4) ? 'bad' : '');
+  }
+
+  if (has('LZ')) tile('tLZ', Math.round(S.LZ) + ' %', S.DK ? 'noite' : 'dia', '', S.LZ);
+
+  if (has('GS')){
+    const g = Math.round(S.GS);
+    if (S.GW) tile('tGS', String(g), 'a aquecer…', 'warn', g / 1023 * 100);
+    else if (S.AL & 1) tile('tGS', String(g), 'gás ou fumo detetado', 'bad', g / 1023 * 100);
+    else tile('tGS', String(g), 'normal', '', g / 1023 * 100);
+  }
+
+  // Alarme e buzina
+  if (has('AL')){
+    const al = S.AL | 0;
+    const why = [];
+    if (al & 1) why.push('Gás ou fumo detetado');
+    if (al & 2) why.push('Temperatura fora do normal' + (has('T') ? ' (' + Math.round(S.T) + ' °C)' : ''));
+    if (al & 4) why.push('Humidade fora do normal' + (has('H') ? ' (' + Math.round(S.H) + ' %)' : ''));
+    $('alarm').classList.toggle('on', al !== 0);
+    $('alState').textContent = al ? (S.BZ ? 'ALARME ATIVO' : 'Alarme (buzina silenciada)') : 'Sem alarme';
+    $('alWhy').textContent = al ? 'Motivo: ' + why.join(' · ') : 'Buzina desligada.';
+    $('bMute').hidden = !(al && S.BZ);
+  }
+
+  // Painéis e bateria (módulo futuro)
+  if (has('W1')) setPanel(1, S.W1);
+  if (has('W2')) setPanel(2, S.W2);
+  if (has('W1') || has('W2')) $('solarNote').textContent = '';
+  if (has('B')) setBattery(S.B, S.C);
+}
+
+// Interpreta uma linha enviada pelo Arduino: pares chave:valor separados por ;
+function handleLine(l){
+  l = l.trim();
+  if (!l) return;
+  if (l === 'ERR'){ msg('O Arduino não reconheceu o comando.'); return; }
+  l.split(';').forEach(p => {
+    const k = p.split(':');
+    if (k.length === 2){
+      const v = parseFloat(k[1]);
+      if (!isNaN(v)) S[k[0].trim()] = v;
+    }
+  });
+  render();
+}
+
+// ---------- Bluetooth ----------
+function onData(e){
+  lastRx = Date.now();
+  buf += dec.decode(e.target.value, { stream: true });
+  let i;
+  while ((i = buf.indexOf('\n')) >= 0){
+    handleLine(buf.slice(0, i));
+    buf = buf.slice(i + 1);
+  }
+  if (buf.length > 200) buf = '';
+  setStatus();
+}
+
+async function send(cmd){
+  if (sim){ simCommand(cmd); return; }
+  if (!ch){ msg('Liga primeiro ao Arduino.'); return; }
+  try {
+    const d = new TextEncoder().encode(cmd + '\n');
+    if (ch.properties.writeWithoutResponse) await ch.writeValueWithoutResponse(d);
+    else await ch.writeValue(d);
+  } catch (e) { msg('Erro ao enviar: ' + e.message); }
+}
+
+function onDisc(){
+  ch = null; buf = '';
+  setStatus();
+  msg('Ligação perdida. Toca em Ligar ao Arduino para voltar a ligar.');
+}
+
+async function connect(){
+  if (ch){ dev.gatt.disconnect(); return; }
+  if (!navigator.bluetooth){ msg('Este browser não suporta Web Bluetooth. Abre esta página no Bluefy.'); return; }
+  if (sim) toggleSim();
+  let step = 'a escolher o dispositivo';
+  try {
+    msg('A procurar dispositivos...');
+    try {
+      dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SVC] });
+    } catch (e1) {
+      // alternativa: pedir só dispositivos com nomes típicos destes módulos
+      msg('A tentar outro método de procura...');
+      dev = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SVC] }, { namePrefix: 'AT-09' }, { namePrefix: 'HM' }, { namePrefix: 'BT05' }, { namePrefix: 'CC41' }, { namePrefix: 'MLT' }, { namePrefix: 'JDY' }],
+        optionalServices: [SVC]
+      });
+    }
+    dev.addEventListener('gattserverdisconnected', onDisc);
+    msg('A ligar a ' + (dev.name || 'dispositivo') + '...');
+    step = 'a ligar ao módulo';
+    const srv = await dev.gatt.connect();
+    step = 'a procurar o serviço FFE0';
+    const svc = await srv.getPrimaryService(SVC);
+    step = 'a procurar a característica FFE1';
+    ch = await svc.getCharacteristic(CHR);
+    step = 'a ativar as notificações';
+    await ch.startNotifications();
+    ch.addEventListener('characteristicvaluechanged', onData);
+    lastRx = Date.now();
+    setStatus();
+    msg('');
+    send('?');
+  } catch (e) {
+    ch = null;
+    setStatus();
+    msg('Não foi possível ligar (falhou ' + step + '): ' + ((e && (e.name || e.message)) ? ((e.name || '') + ' ' + (e.message || '')).trim() : String(e)));
+  }
+}
+
+// ---------- Modo de simulação (imita o Arduino para testar o aspeto) ----------
+const sm = { PR: 0, OB: 0, gas: 0, hot: 0, G: 0, L: 0, muted: 0, t: 0, timer: null };
+
+function simGateStep(){
+  // fecha só se não houver obstáculo (proteção)
+  if (sm.G === 3 && sm.OB) sm.G = 4;
+  else if (sm.G === 4 && !sm.OB) sm.G = 3;
+  if (sm.G === 3 || sm.G === 2){
+    if (!sm.timer) sm.timer = setTimeout(() => {
+      sm.timer = null;
+      if (sm.G === 2) sm.G = 1;
+      else if (sm.G === 3 && !sm.OB) sm.G = 0;
+      simTick();
+    }, 1400);
+  }
+}
+
+function simCommand(cmd){
+  if (cmd === 'P1'){ if (sm.G !== 1) sm.G = 2; }
+  if (cmd === 'P0'){ if (sm.G !== 0) sm.G = 3; }
+  if (cmd === 'L1') sm.L = 1;
+  if (cmd === 'L0') sm.L = 0;
+  if (cmd === 'B0') sm.muted = 1;
+  simTick();
+}
+
+function simTick(){
+  if (!sim) return;
+  simGateStep();
+  const t = Date.now() / 1000;
+  const lz = Math.round(50 + 50 * Math.sin(t / 15));
+  const dark = lz < 30 ? 1 : 0;
+  const temp = sm.hot ? 41 : Math.round(22 + 2 * Math.sin(t / 20));
+  const hum = Math.round(50 + 5 * Math.sin(t / 25));
+  const gas = sm.gas ? 620 : 120 + Math.round(20 * Math.sin(t / 5));
+  const al = (sm.gas ? 1 : 0) | (sm.hot ? 2 : 0);
+  if (!al) sm.muted = 0;
+  const bz = al && !sm.muted ? 1 : 0;
+  lastRx = Date.now();
+  handleLine('G:' + sm.G + ';OB:' + sm.OB + ';L:' + sm.L);
+  handleLine('PR:' + sm.PR + ';LZ:' + lz + ';DK:' + dark);
+  handleLine('T:' + temp + ';H:' + hum + ';DE:0');
+  handleLine('GS:' + gas + ';GW:0');
+  handleLine('AL:' + al + ';BZ:' + bz);
+  const w1 = (0.5 + 0.5 * Math.sin(t / 6)) * PMAX_W;
+  const w2 = (0.5 + 0.5 * Math.sin(t / 6 + 1.5)) * PMAX_W * 0.9;
+  const bat = 11.6 + 1.1 * (0.5 + 0.5 * Math.sin(t / 20));
+  handleLine('W1:' + w1.toFixed(2) + ';W2:' + w2.toFixed(2));
+  handleLine('B:' + bat.toFixed(2) + ';C:' + Math.round(Math.max(0, Math.min(100, (bat - 11.5) / 1.3 * 100))));
+  setStatus();
+}
+
+function toggleSim(){
+  if (ch){ msg('Desliga o Bluetooth antes de usar a simulação.'); return; }
+  sim = !sim;
+  if (sim){ simTick(); simTimer = setInterval(simTick, 1000); msg(''); }
+  else { clearInterval(simTimer); msg(''); }
+  setStatus();
+}
+
+function simToggle(key, btn, label){
+  sm[key] = sm[key] ? 0 : 1;
+  btn.textContent = label + ': ' + (sm[key] ? 'sim' : 'não');
+  simTick();
+}
+
+// ---------- botões ----------
+$('bConn').addEventListener('click', connect);
+$('bSim').addEventListener('click', toggleSim);
+$('bGate').addEventListener('click', () => send(S.G === 1 || S.G === 2 ? 'P0' : 'P1'));
+$('bLight').addEventListener('click', () => send(S.L ? 'L0' : 'L1'));
+$('bMute').addEventListener('click', () => send('B0'));
+$('sPR').addEventListener('click', e => simToggle('PR', e.target, 'Presença'));
+$('sOB').addEventListener('click', e => simToggle('OB', e.target, 'Obstáculo'));
+$('sGS').addEventListener('click', e => simToggle('gas', e.target, 'Gás alto'));
+$('sHot').addEventListener('click', e => simToggle('hot', e.target, 'Calor'));
+
+setInterval(setStatus, 1000);
+setStatus();
+</script>
+</body>
+</html>
